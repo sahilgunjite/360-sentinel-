@@ -13,7 +13,7 @@ export const DeviceManagementPage: React.FC<DeviceManagementPageProps> = ({
   onStatusChange,
 }) => {
   const [ports, setPorts] = useState<SerialPortInfo[]>([]);
-  const [selectedPort, setSelectedPort] = useState('');
+  const [selectedPort, setSelectedPort] = useState(status.serial_port || '');
   const [baudRate, setBaudRate] = useState(status.baud_rate || 115200);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -25,7 +25,10 @@ export const DeviceManagementPage: React.FC<DeviceManagementPageProps> = ({
       const res = await api.getPorts();
       setPorts(res.ports);
       if (res.ports.length > 0 && !selectedPort) {
-        setSelectedPort(res.ports[0].device);
+        const usbPort = res.ports.find(
+          (p) => !p.hwid.toUpperCase().startsWith('BTHENUM')
+        );
+        setSelectedPort((usbPort ?? res.ports[0]).device);
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to list COM ports');
@@ -102,7 +105,9 @@ export const DeviceManagementPage: React.FC<DeviceManagementPageProps> = ({
         <div className="rounded-xl border border-slate-800 bg-navy-900/80 p-5">
           <div className="text-xs uppercase text-slate-400">Configured Baud Rate</div>
           <div className="mt-2 font-mono text-xl font-bold text-white">{baudRate} bps</div>
-          <p className="mt-1 text-xs text-slate-500">Standard Arduino Uno UART speed: 115200</p>
+          <p className="mt-1 text-xs text-slate-500">
+            Match your Arduino Serial.begin() rate (9600 or 115200)
+          </p>
         </div>
       </div>
 

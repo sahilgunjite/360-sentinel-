@@ -231,7 +231,8 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
         </div>
         {recentReadings.length === 0 ? (
           <p className="text-sm text-slate-400">
-            Start Mock Mode or Demo Mode to stream live ultrasonic detections.
+            Start Mock Mode, Demo Mode, or connect Arduino hardware to stream live ultrasonic
+            detections.
           </p>
         ) : (
           <div className="overflow-x-auto">

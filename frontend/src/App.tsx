@@ -173,6 +173,9 @@ export function App() {
   const handleRestartScan = async () => {
     setApiError(null);
     clearVisualBuffer();
+    if (status.operating_mode === 'hardware') {
+      return;
+    }
     const next = await api.restartMockMode();
     setStatus(next);
   };
@@ -443,7 +446,15 @@ export function App() {
           )}
 
           {activePage === 'devices' && (
-            <DeviceManagementPage status={status} onStatusChange={setStatus} />
+            <DeviceManagementPage
+              status={status}
+              onStatusChange={(next) => {
+                if (next.connection_status === 'connected') {
+                  clearVisualBuffer();
+                }
+                setStatus(next);
+              }}
+            />
           )}
 
           {activePage === 'settings' && (

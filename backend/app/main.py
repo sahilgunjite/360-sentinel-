@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from contextlib import asynccontextmanager, suppress
+import time
 from typing import Any, Optional
 
 from fastapi import FastAPI, HTTPException, Query, WebSocket, WebSocketDisconnect
@@ -136,6 +137,10 @@ async def _mock_stream_loop() -> None:
 
 async def _hardware_stream_loop() -> None:
     """Continuously poll the connected serial port and broadcast valid readings."""
+    started_at = time.monotonic()
+    valid_frames = 0
+    warned_no_frames = False
+
     try:
         while state.serial_reader.is_connected:
             try:
@@ -157,8 +162,32 @@ async def _hardware_stream_loop() -> None:
                 break
 
             if reading is not None:
+                valid_frames += 1
+                if state.status.last_error is not None:
+                    state.status.last_error = None
                 await _process_and_broadcast(reading)
             else:
+                if (
+                    valid_frames == 0
+                    and not warned_no_frames
+                    and (time.monotonic() - started_at) >= 4.0
+                ):
+                    warned_no_frames = True
+                    state.status.last_error = (
+                        f"Connected to {state.serial_reader.port} at "
+                        f"{state.serial_reader.baud_rate} bps, but no valid radar frames "
+                        "received yet. Check Baud Rate (many Arduino sketches use 9600) "
+                        "and serial format (<angle>,<distance>)."
+                    )
+                    await state.ws_manager.broadcast_json(
+                        {
+                            "type": "status",
+                            "status": state.status.model_dump(mode="json"),
+                            "tracked_objects": [
+                                t.model_dump(mode="json") for t in state.tracker.get_targets()
+                            ],
+                        }
+                    )
                 await asyncio.sleep(0.01)
     except asyncio.CancelledError:
         raise
@@ -387,7 +416,18 @@ async def connect_hardware(req: SerialConnectRequest) -> SystemStatus:
         state.status.operating_mode = "hardware"
         state.status.serial_port = req.port
         state.status.baud_rate = req.baud_rate
+        state.status.current_angle = None
+        state.status.current_distance = None
+        state.status.current_zone = "none"
+        state.status.active_targets = 0
         state.stream_task = asyncio.create_task(_hardware_stream_loop())
+    await state.ws_manager.broadcast_json(
+        {
+            "type": "status",
+            "status": state.status.model_dump(mode="json"),
+            "tracked_objects": [],
+        }
+    )
     return state.status
 
 

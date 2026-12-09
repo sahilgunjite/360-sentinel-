@@ -124,6 +124,56 @@ def test_serial_parser_handles_valid_missing_echo_and_malformed() -> None:
     for bad_line in ("", "garbage", "45", "200,50", "45,500", "abc,100"):
         assert SerialReader.parse_line(bad_line, sequence_number=3) is None
 
+    period_frame = SerialReader.parse_line("15,142.", sequence_number=4)
+    assert period_frame is not None
+    assert period_frame.angle == 15.0
+    assert period_frame.distance == 142.0
+
+
+def test_serial_reader_streams_period_and_newline_delimiters() -> None:
+    """SerialReader.read_once parses period-delimited Arduino frames and newline frames."""
+
+    class FakeSerial:
+        def __init__(self, chunks: list[bytes]) -> None:
+            self._chunks = list(chunks)
+            self._buf = b""
+            self.is_open = True
+            self.timeout = 1.0
+
+        @property
+        def in_waiting(self) -> int:
+            if not self._buf and self._chunks:
+                self._buf = self._chunks.pop(0)
+            return len(self._buf)
+
+        def read(self, size: int = 1) -> bytes:
+            if not self._buf and self._chunks:
+                self._buf = self._chunks.pop(0)
+            out = self._buf[:size]
+            self._buf = self._buf[size:]
+            return out
+
+        def close(self) -> None:
+            self.is_open = False
+
+    # Period-delimited stream with a partial leading fragment ("42.")
+    reader = SerialReader(baud_rate=9600)
+    reader._connection = FakeSerial([b"42.15,142.16,148.", b"17,0."])
+    r1 = reader.read_once()
+    r2 = reader.read_once()
+    r3 = reader.read_once()
+    assert (r1.angle, r1.distance) == (15.0, 142.0)
+    assert (r2.angle, r2.distance) == (16.0, 148.0)
+    assert (r3.angle, r3.distance) == (17.0, None)
+
+    # Newline-delimited stream with decimal distances
+    nl_reader = SerialReader(baud_rate=115200)
+    nl_reader._connection = FakeSerial([b"45,123.", b"45\n60,-1\n"])
+    n1 = nl_reader.read_once()
+    n2 = nl_reader.read_once()
+    assert (n1.angle, n1.distance) == (45.0, 123.45)
+    assert (n2.angle, n2.distance) == (60.0, None)
+
 
 def test_system_status_and_alert_models() -> None:
     """SystemStatus defaults and Alert validation behave as expected."""
